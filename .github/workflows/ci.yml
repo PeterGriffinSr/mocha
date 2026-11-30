@@ -21,6 +21,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Install LLVM
+        if: ${{ matrix.os }} == 'macos-latest'
+        run: |
+          brew install llvm
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
