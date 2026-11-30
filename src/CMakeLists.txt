@@ -1,5 +1,5 @@
 set(CMAKE_CXX_CLANG_TIDY
-    ${CLANG_TIDY_EXE} 
+    ${CLANG_TIDY_EXE}
     -checks=-*,readability-*,-modernize-*,bugprone-*
 )
 
