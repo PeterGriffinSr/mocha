@@ -1,53 +1,64 @@
-%{
+%top{
 #include "token.h"
 #include "location.h"
-
+#include "diagnostic.h"
 #include <string>
-#include <vector>
 
-static Location tok_begin;
-static Location cur;
-static std::string str_buf;
-static Location str_begin;
+struct LexContext {
+  Location tok_begin;
+  Location cur;
 
-static TokenType tok_type = SpecialToken::Eof;
-static std::string tok_text;
+  std::string str_buf;
+  Location str_begin;
 
-static void advance(const char* text, int len) {
+  Location comment_begin;
+
+  TokenType tok_type = SpecialToken::Eof;
+  std::string tok_text;
+  Location tok_end;
+
+  DiagnosticEngine* diags = nullptr;
+};
+}
+
+%{
+static void advance(LexContext& ctx, const char* text, int len) {
   for (int i = 0; i < len; ++i) {
-    ++cur.offset;
+    ++ctx.cur.offset;
     if (text[i] == '\n') {
-      ++cur.line;
-      cur.column = 1;
+      ++ctx.cur.line;
+      ctx.cur.column = 1;
     } else {
-      ++cur.column;
+      ++ctx.cur.column;
     }
   }
 }
 
-#define YY_USER_ACTION   \
-  tok_begin = cur;       \
-  advance(yytext, yyleng);
+#define CTX (*yyextra)
 
-#define EMIT(t)        \
-  do {                 \
-    tok_type = (t);    \
-    return 1;          \
+#define YY_USER_ACTION              \
+  CTX.tok_begin = CTX.cur;          \
+  advance(CTX, yytext, yyleng);     \
+  CTX.tok_end = CTX.cur;
+
+#define EMIT(t)            \
+  do {                     \
+    CTX.tok_type = (t);    \
+    return 1;              \
   } while (0)
 
-#define EMIT_TEXT(t)   \
-  do {                 \
-    tok_text = yytext; \
-    EMIT(t);           \
+#define EMIT_TEXT(t)       \
+  do {                     \
+    CTX.tok_text = yytext; \
+    EMIT(t);               \
   } while (0)
 
-#define LEX_ERROR(msg)               \
-  do {                               \
-    tok_text = (msg);                \
-    EMIT(SpecialToken::Error);       \
-  } while (0)
+#define REPORT(begin, end, msg) CTX.diags->error(Span{(begin), (end)}, (msg))
+
+#define REPORT_HERE(msg) REPORT(CTX.tok_begin, CTX.cur, (msg))
 %}
 
+%option reentrant extra-type="LexContext*"
 %option noyywrap nounput noinput never-interactive nounistd
 
 %x STRING
@@ -66,16 +77,21 @@ IDENT   {ALPHA}({ALPHA}|{DIGIT})*
 "let"                   { EMIT(Keyword::Let); }
 "if"                    { EMIT(Keyword::If); }
 "else"                  { EMIT(Keyword::Else); }
-"while"                 { EMIT(Keyword::While); }
 "return"                { EMIT(Keyword::Return); }
 "struct"                { EMIT(Keyword::Struct); }
 "extern"                { EMIT(Keyword::Extern); }
+"import"                { EMIT(Keyword::Import); }
+"package"               { EMIT(Keyword::Package); }
 "true"                  { EMIT(Keyword::True); }
 "false"                 { EMIT(Keyword::False); }
 
-"int"                   { EMIT(Type::Int); }
-"float"                 { EMIT(Type::Float); }
-"str"                   { EMIT(Type::String); }
+"int8"                  { EMIT(Type::Int8); }
+"int16"                 { EMIT(Type::Int16); }
+"int32"                 { EMIT(Type::Int32); }
+"int64"                 { EMIT(Type::Int64); }
+"float32"               { EMIT(Type::Float32); }
+"float64"               { EMIT(Type::Float64); }
+"string"                { EMIT(Type::String); }
 "bool"                  { EMIT(Type::Bool); }
 
 {DIGIT}+"."{DIGIT}+([eE][+-]?{DIGIT}+)?  { EMIT_TEXT(Literal::Float); }
@@ -83,18 +99,18 @@ IDENT   {ALPHA}({ALPHA}|{DIGIT})*
 {DIGIT}+                                 { EMIT_TEXT(Literal::Int); }
 {IDENT}                                  { EMIT_TEXT(SpecialToken::Identifier); }
 
-\"                      { str_buf.clear(); str_begin = tok_begin; BEGIN(STRING); }
-<STRING>\"              { BEGIN(INITIAL); tok_text = str_buf; tok_begin = str_begin; EMIT(Literal::String); }
-<STRING>\\n             { str_buf += '\n'; }
-<STRING>\\t             { str_buf += '\t'; }
-<STRING>\\r             { str_buf += '\r'; }
-<STRING>\\0             { str_buf += '\0'; }
-<STRING>\\\\            { str_buf += '\\'; }
-<STRING>\\\"            { str_buf += '"'; }
-<STRING>\\.             { BEGIN(INITIAL); LEX_ERROR(std::string("unknown escape sequence '") + yytext + "'"); }
-<STRING>\n              { BEGIN(INITIAL); LEX_ERROR("newline in string literal"); }
-<STRING>[^\\\"\n]+      { str_buf += yytext; }
-<STRING><<EOF>>         { BEGIN(INITIAL); tok_begin = str_begin; LEX_ERROR("unterminated string literal"); }
+\"                      { CTX.str_buf.clear(); CTX.str_begin = CTX.tok_begin; BEGIN(STRING); }
+<STRING>\"              { BEGIN(INITIAL); CTX.tok_text = CTX.str_buf; CTX.tok_begin = CTX.str_begin; EMIT(Literal::String); }
+<STRING>\\n             { CTX.str_buf += '\n'; }
+<STRING>\\t             { CTX.str_buf += '\t'; }
+<STRING>\\r             { CTX.str_buf += '\r'; }
+<STRING>\\0             { CTX.str_buf += '\0'; }
+<STRING>\\\\            { CTX.str_buf += '\\'; }
+<STRING>\\\"            { CTX.str_buf += '"'; }
+<STRING>\\.             { REPORT_HERE(std::string("unknown escape sequence '") + yytext + "'"); CTX.str_buf += yytext[1]; }
+<STRING>\n              { REPORT(CTX.str_begin, CTX.tok_begin, "unterminated string literal"); BEGIN(INITIAL); CTX.tok_text = CTX.str_buf; CTX.tok_end = CTX.tok_begin; CTX.tok_begin = CTX.str_begin; EMIT(Literal::String); }
+<STRING>[^\\\"\n]+      { CTX.str_buf += yytext; }
+<STRING><<EOF>>         { REPORT(CTX.str_begin, CTX.cur, "unterminated string literal"); BEGIN(INITIAL); CTX.tok_text = CTX.str_buf; CTX.tok_begin = CTX.str_begin; CTX.tok_end = CTX.cur; EMIT(Literal::String); }
 
 "..."                   { EMIT(Punctuation::Ellipsis); }
 "->"                    { EMIT(Punctuation::Arrow); }
@@ -124,29 +140,62 @@ IDENT   {ALPHA}({ALPHA}|{DIGIT})*
 ">"                     { EMIT(Operator::Greater); }
 "!"                     { EMIT(Operator::Not); }
 
-.                       { LEX_ERROR(std::string("unexpected character '") + yytext + "'"); }
+.                       { REPORT_HERE(std::string("unexpected character '") + yytext + "'"); }
 
-<<EOF>>                 { tok_begin = cur; EMIT(SpecialToken::Eof); }
+<<EOF>>                 { CTX.tok_begin = CTX.tok_end = CTX.cur; EMIT(SpecialToken::Eof); }
 
 %%
 
-std::vector<Token> lex(FILE* input) {
-  yyrestart(input);
-  BEGIN(INITIAL);
-  cur = Location{};
+namespace {
 
-  std::vector<Token> tokens;
+void run(yyscan_t scanner, LexContext& ctx, const TokenCallback& on_token) {
   for (;;) {
-    tok_text.clear();
-    yylex();
-    tokens.push_back(Token{tok_type, tok_text, Span{tok_begin, cur}});
+    ctx.tok_text.clear();
+    yylex(scanner);
+    const Token token{ctx.tok_type, ctx.tok_text,
+                      Span{ctx.tok_begin, ctx.tok_end}};
 
-    const auto* special = std::get_if<SpecialToken>(&tok_type);
-    if (special &&
-        (*special == SpecialToken::Eof || *special == SpecialToken::Error)) {
-      break;
+    const auto* special = std::get_if<SpecialToken>(&token.type);
+    const bool last = special != nullptr && *special == SpecialToken::Eof;
+    if (!on_token(token) || last) {
+      return;
     }
   }
-  return tokens;
 }
 
+class Scanner {
+ public:
+  explicit Scanner(DiagnosticEngine& diags) {
+    ctx_.diags = &diags;
+    yylex_init_extra(&ctx_, &scanner_);
+  }
+  ~Scanner() { yylex_destroy(scanner_); }
+
+  Scanner(const Scanner&) = delete;
+  Scanner& operator=(const Scanner&) = delete;
+  Scanner(Scanner&&) = delete;
+  Scanner& operator=(Scanner&&) = delete;
+
+  [[nodiscard]] yyscan_t get() const { return scanner_; }
+  LexContext& context() { return ctx_; }
+
+ private:
+  LexContext ctx_;
+  yyscan_t scanner_ = nullptr;
+};
+
+}  // namespace
+
+void lex_file(FILE* input, DiagnosticEngine& diags,
+              const TokenCallback& on_token) {
+  Scanner scanner{diags};
+  yyset_in(input, scanner.get());
+  run(scanner.get(), scanner.context(), on_token);
+}
+
+void lex_string(std::string_view source, DiagnosticEngine& diags,
+                const TokenCallback& on_token) {
+  Scanner scanner{diags};
+  yy_scan_bytes(source.data(), static_cast<int>(source.size()), scanner.get());
+  run(scanner.get(), scanner.context(), on_token);
+}

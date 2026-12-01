@@ -1,10 +1,12 @@
 #pragma once
 
+#include "diagnostic.h"
 #include "location.h"
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <variant>
-#include <vector>
 
 enum class Literal : int8_t {
   Int = 0,
@@ -17,17 +19,22 @@ enum class Keyword : int8_t {
   Let,
   If,
   Else,
-  While,
   Return,
   Struct,
   Extern,
+  Import,
+  Package,
   True,
   False,
 };
 
 enum class Type : int8_t {
-  Int = 0,
-  Float,
+  Int8 = 0,
+  Int16,
+  Int32,
+  Int64,
+  Float32,
+  Float64,
   String,
   Bool,
 };
@@ -74,4 +81,9 @@ struct Token {
   Span span;
 };
 
-std::vector<Token> lex(FILE *input);
+using TokenCallback = std::function<bool(const Token &)>;
+
+void lex_file(FILE *input, DiagnosticEngine &diags,
+              const TokenCallback &on_token);
+void lex_string(std::string_view source, DiagnosticEngine &diags,
+                const TokenCallback &on_token);
