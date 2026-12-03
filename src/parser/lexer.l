@@ -47,10 +47,10 @@ static void advance(LexContext& ctx, const char* text, int len) {
     return 1;              \
   } while (0)
 
-#define EMIT_TEXT(t)       \
-  do {                     \
-    CTX.tok_text = yytext; \
-    EMIT(t);               \
+#define EMIT_TEXT(t)                            \
+  do {                                          \
+    CTX.tok_text = std::string(yytext, yyleng); \
+    EMIT(t);                                    \
   } while (0)
 
 #define REPORT(begin, end, msg) CTX.diags->error(Span{(begin), (end)}, (msg))
@@ -62,7 +62,6 @@ static void advance(LexContext& ctx, const char* text, int len) {
 %option noyywrap nounput noinput never-interactive nounistd
 
 %x STRING
-%x BLOCK_COMMENT
 
 DIGIT   [0-9]
 ALPHA   [A-Za-z_]
@@ -80,8 +79,6 @@ IDENT   {ALPHA}({ALPHA}|{DIGIT})*
 "return"                { EMIT(Keyword::Return); }
 "struct"                { EMIT(Keyword::Struct); }
 "extern"                { EMIT(Keyword::Extern); }
-"import"                { EMIT(Keyword::Import); }
-"package"               { EMIT(Keyword::Package); }
 "true"                  { EMIT(Keyword::True); }
 "false"                 { EMIT(Keyword::False); }
 
@@ -95,6 +92,7 @@ IDENT   {ALPHA}({ALPHA}|{DIGIT})*
 "bool"                  { EMIT(Type::Bool); }
 
 {DIGIT}+"."{DIGIT}+([eE][+-]?{DIGIT}+)?  { EMIT_TEXT(Literal::Float); }
+"."{DIGIT}+([eE][+-]?{DIGIT}+)?          { EMIT_TEXT(Literal::Float); }
 {DIGIT}+[eE][+-]?{DIGIT}+                { EMIT_TEXT(Literal::Float); }
 {DIGIT}+                                 { EMIT_TEXT(Literal::Int); }
 {IDENT}                                  { EMIT_TEXT(SpecialToken::Identifier); }
@@ -146,22 +144,7 @@ IDENT   {ALPHA}({ALPHA}|{DIGIT})*
 
 %%
 
-namespace {
-
-void run(yyscan_t scanner, LexContext& ctx, const TokenCallback& on_token) {
-  for (;;) {
-    ctx.tok_text.clear();
-    yylex(scanner);
-    const Token token{ctx.tok_type, ctx.tok_text,
-                      Span{ctx.tok_begin, ctx.tok_end}};
-
-    const auto* special = std::get_if<SpecialToken>(&token.type);
-    const bool last = special != nullptr && *special == SpecialToken::Eof;
-    if (!on_token(token) || last) {
-      return;
-    }
-  }
-}
+namespace detail {
 
 class Scanner {
  public:
@@ -184,18 +167,24 @@ class Scanner {
   yyscan_t scanner_ = nullptr;
 };
 
-}  // namespace
+}  // namespace detail
 
-void lex_file(FILE* input, DiagnosticEngine& diags,
-              const TokenCallback& on_token) {
-  Scanner scanner{diags};
-  yyset_in(input, scanner.get());
-  run(scanner.get(), scanner.context(), on_token);
-}
-
-void lex_string(std::string_view source, DiagnosticEngine& diags,
-                const TokenCallback& on_token) {
-  Scanner scanner{diags};
+std::generator<Token> lex_string(std::string_view source, DiagnosticEngine& diags) {
+  detail::Scanner scanner{diags};
   yy_scan_bytes(source.data(), static_cast<int>(source.size()), scanner.get());
-  run(scanner.get(), scanner.context(), on_token);
+  auto& ctx = scanner.context();
+
+  for (;;) {
+    ctx.tok_text.clear();
+    yylex(scanner.get());
+    
+    Token token{ctx.tok_type, ctx.tok_text, Span{ctx.tok_begin, ctx.tok_end}};
+    
+    co_yield token;
+    
+    const auto* special = std::get_if<SpecialToken>(&token.type);
+    if (special && *special == SpecialToken::Eof) {
+      co_return;
+    }
+  }
 }

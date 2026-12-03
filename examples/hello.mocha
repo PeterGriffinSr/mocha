@@ -1,10 +1,4 @@
-package main
-
-import (
-    "core:fmt"
-)
-
 fn main() -> int32 {
-    fmt.println("Hello, world!");
+    println("Hello, world!");
     return 0;
 }

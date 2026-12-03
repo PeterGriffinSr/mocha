@@ -3,7 +3,7 @@
 #include "diagnostic.h"
 #include "location.h"
 #include <cstdint>
-#include <functional>
+#include <generator>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -22,8 +22,6 @@ enum class Keyword : int8_t {
   Return,
   Struct,
   Extern,
-  Import,
-  Package,
   True,
   False,
 };
@@ -81,9 +79,5 @@ struct Token {
   Span span;
 };
 
-using TokenCallback = std::function<bool(const Token &)>;
-
-void lex_file(FILE *input, DiagnosticEngine &diags,
-              const TokenCallback &on_token);
-void lex_string(std::string_view source, DiagnosticEngine &diags,
-                const TokenCallback &on_token);
+std::generator<Token> lex_string(std::string_view source,
+                                 DiagnosticEngine &diags);
