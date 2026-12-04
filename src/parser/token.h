@@ -111,7 +111,7 @@ constexpr Precedence precedence_of(Operator op) {
   case Operator::Percent:
     return Precedence::Multiplicative;
   case Operator::Not:
-    return Precedence::None;
+    return Precedence::Unary;
   }
   return Precedence::None;
 }
@@ -264,19 +264,19 @@ constexpr std::string_view to_string(SpecialToken s) {
   return "<unknown>";
 }
 
-constexpr std::string_view to_string(const TokenType &type) {
+[[nodiscard]] constexpr std::string_view to_string(const TokenType &type) {
   return std::visit([](auto kind) { return to_string(kind); }, type);
 }
 
 struct Token {
   TokenType type;
-  std::string text;
+  std::string_view text;
   Span span;
 
-  constexpr Precedence precedence() const { return precedence_of(type); }
+  [[nodiscard]] constexpr Precedence precedence() const { return precedence_of(type); }
 };
 
-inline std::string to_string(const Token &token) {
+[[nodiscard]] inline std::string to_string(const Token &token) {
   std::string_view category = std::visit(
       [](auto kind) -> std::string_view {
         using T = decltype(kind);
