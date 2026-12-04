@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <format>
+#include <string>
 
 struct Location {
   int32_t line = 1;
@@ -23,3 +25,11 @@ struct Span {
     return end.offset - begin.offset;
   }
 };
+
+inline std::string to_string(const Location &loc) {
+  return std::format("{}:{}", loc.line, loc.column);
+}
+
+inline std::string to_string(const Span &span) {
+  return std::format("{}-{}", to_string(span.begin), to_string(span.end));
+}

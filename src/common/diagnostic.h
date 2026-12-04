@@ -47,4 +47,4 @@ private:
   int32_t error_count_ = 0;
 };
 
-const char *severity_name(Severity severity);
+std::string_view to_string(Severity severity);

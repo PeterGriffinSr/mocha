@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <print>
 #include <string>
+#include <string_view>
 #include <utility>
 
 void DiagnosticEngine::report(Severity severity, Span span,
@@ -13,7 +14,7 @@ void DiagnosticEngine::report(Severity severity, Span span,
   diagnostics_.push_back(Diagnostic{severity, std::move(message), span});
 }
 
-const char *severity_name(Severity severity) {
+std::string_view to_string(Severity severity) {
   switch (severity) {
   case Severity::Error:
     return "error";
@@ -33,9 +34,8 @@ void print_one(const Diagnostic &diag, const SourceFile &source, FILE *out) {
   const std::string line_number = std::to_string(begin.line);
   const std::string gutter(line_number.size(), ' ');
 
-  std::println(out, "{}: {}", severity_name(diag.severity), diag.message);
-  std::println(out, "{} --> {}:{}:{}", gutter, source.path(), begin.line,
-               begin.column);
+  std::println(out, "{}: {}", to_string(diag.severity), diag.message);
+  std::println(out, "{} --> {}:{}", gutter, source.path(), to_string(begin));
   std::println(out, "{} |", gutter);
   std::println(out, "{} | {}", line_number, line);
 
