@@ -2,6 +2,7 @@
 
 #include "diagnostic.h"
 #include "location.h"
+#include <concepts>
 #include <cstdint>
 #include <format>
 #include <generator>
@@ -111,7 +112,7 @@ constexpr Precedence precedence_of(Operator op) {
   case Operator::Percent:
     return Precedence::Multiplicative;
   case Operator::Not:
-    return Precedence::Unary;
+    return Precedence::None;
   }
   return Precedence::None;
 }
@@ -273,27 +274,21 @@ struct Token {
   std::string_view text;
   Span span;
 
-  [[nodiscard]] constexpr Precedence precedence() const { return precedence_of(type); }
+  [[nodiscard]] constexpr Precedence precedence() const {
+    return precedence_of(type);
+  }
 };
 
+constexpr std::string_view category_of(Literal) { return "Literal"; }
+constexpr std::string_view category_of(Keyword) { return "Keyword"; }
+constexpr std::string_view category_of(Type) { return "Type"; }
+constexpr std::string_view category_of(Punctuation) { return "Punctuation"; }
+constexpr std::string_view category_of(Operator) { return "Operator"; }
+constexpr std::string_view category_of(SpecialToken) { return "Special"; }
+
 [[nodiscard]] inline std::string to_string(const Token &token) {
-  std::string_view category = std::visit(
-      [](auto kind) -> std::string_view {
-        using T = decltype(kind);
-        if constexpr (std::is_same_v<T, Literal>)
-          return "Literal";
-        else if constexpr (std::is_same_v<T, Keyword>)
-          return "Keyword";
-        else if constexpr (std::is_same_v<T, Type>)
-          return "Type";
-        else if constexpr (std::is_same_v<T, Punctuation>)
-          return "Punctuation";
-        else if constexpr (std::is_same_v<T, Operator>)
-          return "Operator";
-        else
-          return "Special";
-      },
-      token.type);
+  std::string_view category =
+      std::visit([](auto kind) { return category_of(kind); }, token.type);
 
   return std::format("{} {}({}) '{}'", to_string(token.span), category,
                      to_string(token.type), token.text);
@@ -301,3 +296,6 @@ struct Token {
 
 std::generator<Token> lex_string(std::string_view source,
                                  DiagnosticEngine &diags);
+
+template <std::same_as<std::string> S>
+std::generator<Token> lex_string(S &&, DiagnosticEngine &) = delete;
